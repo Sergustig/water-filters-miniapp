@@ -1,11 +1,12 @@
-// renderer.js — логика интерфейса (адаптировано для Telegram Mini App)
+// renderer.js — логика интерфейса для Telegram Mini App
+// Все утилиты (MS_PER_DAY, parseDate, computeStatus, escapeHtml) уже есть в storage.js
+
+// ============ Данные ============
 let filters = [];
 let history = [];
 let editId = null;
 let replaceTarget = null;
 let notifSettings = { telegram: { enabled: true, token: '', chatId: '' }, reminders: [] };
-
-const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
 const DEFAULT_FILTERS = [
     { name: 'Магистральный ХВС', category: 'Магистральный ХВС', installDate: today(), days: 180, note: '' },
@@ -16,51 +17,37 @@ const DEFAULT_FILTERS = [
     { name: 'Аквафор — K050', category: 'Аквафор — K050', installDate: today(), days: 180, note: '' }
 ];
 
+// ============ Утилиты (только те, которых нет в storage.js) ============
 function $(id) { return document.getElementById(id); }
 function today() { return new Date().toISOString().slice(0, 10); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
-
-function parseDate(s) {
-    if (!s || typeof s !== 'string') return new Date();
-    const match = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!match) return new Date();
-    const [, y, m, d] = match;
-    const date = new Date(Number(y), Number(m) - 1, Number(d));
-    return isNaN(date.getTime()) ? new Date() : date;
-}
-
 function formatDate(d) { return d.toLocaleDateString('ru-RU'); }
 
-function computeStatus(f) {
-    const install = parseDate(f.installDate);
-    const dueDate = new Date(install.getTime() + f.days * MS_PER_DAY);
-    const todayMid = new Date(); todayMid.setHours(0, 0, 0, 0);
-    const daysLeft = Math.ceil((dueDate - todayMid) / MS_PER_DAY);
-    let status = 'ok';
-    if (daysLeft < 0) status = 'danger';
-    else if (daysLeft <= 7) status = 'warn';
-    return { dueDate, daysLeft, status };
-}
-
-function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 // ============ Сортировка ============
-const sortState = { filters: { field: 'daysLeft', dir: 1 }, history: { field: 'date', dir: -1 } };
+const sortState = {
+    filters: { field: 'daysLeft', dir: 1 },
+    history: { field: 'date', dir: -1 }
+};
 
 function sortArray(arr, field, dir, computeFn) {
     return [...arr].sort((a, b) => {
         let valA = a[field], valB = b[field];
         if (computeFn) {
             const sa = computeFn(a), sb = computeFn(b);
-            if (field === 'status') { const o = { danger: 0, warn: 1, ok: 2 }; valA = o[sa.status]; valB = o[sb.status]; }
-            else if (field === 'daysLeft') { valA = sa.daysLeft; valB = sb.daysLeft; }
-            else if (field === 'dueDate') { valA = sa.dueDate.getTime(); valB = sb.dueDate.getTime(); }
-        } else if (field === 'date' || field === 'installDate') {
-            valA = parseDate(a[field]).getTime(); valB = parseDate(b[field]).getTime();
+            if (field === 'status') {
+                const o = { danger: 0, warn: 1, ok: 2 };
+                valA = o[sa.status]; valB = o[sb.status];
+            } else if (field === 'daysLeft') {
+                valA = sa.daysLeft; valB = sb.daysLeft;
+            } else if (field === 'dueDate') {
+                valA = sa.dueDate.getTime(); valB = sb.dueDate.getTime();
+            }
+        } else if (field === 'date' || field === 'installDate' || field === 'prevInstallDate') {
+            valA = parseDate(a[field]).getTime();
+            valB = parseDate(b[field]).getTime();
         } else if (typeof valA === 'string') {
-            valA = (valA || '').toLowerCase(); valB = (valB || '').toLowerCase();
+            valA = (valA || '').toLowerCase();
+            valB = (valB || '').toLowerCase();
         }
         if (valA < valB) return -1 * dir;
         if (valA > valB) return 1 * dir;
@@ -99,7 +86,9 @@ function setupSortHandlers(which, tableId) {
 }
 
 // ============ Сохранение / загрузка ============
-async function autoSave() { await window.api.autosave(JSON.stringify({ filters }, null, 2)); }
+async function autoSave() {
+    await window.api.autosave(JSON.stringify({ filters }, null, 2));
+}
 
 async function autoLoad() {
     const res = await window.api.autoload();
@@ -113,7 +102,7 @@ async function autoLoad() {
     return false;
 }
 
-// ============ Рендер ============
+// ============ Рендер таблицы фильтров ============
 function render() {
     const tbody = $('filters-body');
     if (!tbody) return;
@@ -162,6 +151,7 @@ function renderSummary() {
   `;
 }
 
+// ============ Рендер истории ============
 function renderHistory() {
     const tbody = $('history-body');
     const emptyMsg = $('history-empty');
@@ -189,7 +179,7 @@ function renderHistory() {
     updateSortIndicators('history');
 }
 
-// ============ Inline-редактирование ============
+// ============ Inline-редактирование примечания ============
 $('filters-body')?.addEventListener('click', async (e) => {
     const noteCell = e.target.closest('.note-cell');
     if (noteCell && e.target === noteCell) {
@@ -251,8 +241,10 @@ function closeReplaceModal() { $('replace-modal').classList.add('hidden'); repla
 $('filter-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const data = {
-        name: $('name').value.trim(), category: $('category').value,
-        installDate: $('install-date').value, days: parseInt($('days').value, 10),
+        name: $('name').value.trim(),
+        category: $('category').value,
+        installDate: $('install-date').value,
+        days: parseInt($('days').value, 10),
         note: $('note').value.trim()
     };
     if (editId) {
@@ -276,7 +268,7 @@ $('replace-form')?.addEventListener('submit', async (e) => {
     f.installDate = date;
     closeReplaceModal(); render(); await loadHistory(); await autoSave();
     showToast(`Фильтр «${f.name}» заменён`);
-    // Автоотправка списка в Telegram
+    // Автоотправка списка в Telegram после замены
     const tgRes = await window.api.sendCurrentList();
     if (tgRes.success) console.log('Список отправлен в Telegram');
 });
@@ -298,7 +290,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     });
 });
 
-// ============ Кнопки ============
+// ============ Кнопки панели ============
 $('btn-add')?.addEventListener('click', () => openModal());
 
 $('btn-send-list')?.addEventListener('click', async () => {
@@ -306,6 +298,7 @@ $('btn-send-list')?.addEventListener('click', async () => {
     if (res.success) showToast('✅ Список отправлен в Telegram');
     else if (res.reason === 'not-configured') showToast('⚠️ Telegram не настроен');
     else if (res.reason === 'empty') showToast('Список пуст');
+    else if (res.reason === 'no-telegram') showToast('⚠️ Откройте приложение через Telegram');
     else showToast('❌ Ошибка: ' + (res.error || ''));
 });
 
@@ -385,7 +378,7 @@ $('reminders-list')?.addEventListener('click', async (e) => {
     }
 });
 
-// ============ Тост ============
+// ============ Тост-уведомление ============
 function showToast(msg) {
     const tg = window.Telegram?.WebApp;
     if (tg?.showPopup) {
