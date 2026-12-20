@@ -1,5 +1,4 @@
 // renderer.js — логика интерфейса для Telegram Mini App
-// Все утилиты (MS_PER_DAY, parseDate, computeStatus, escapeHtml) уже есть в storage.js
 
 // ============ Данные ============
 let filters = [];
@@ -7,6 +6,21 @@ let history = [];
 let editId = null;
 let replaceTarget = null;
 let notifSettings = { telegram: { enabled: true, token: '', chatId: '' }, reminders: [] };
+let columnVisibility = {
+    name: true, installDate: true, days: true, dueDate: true,
+    daysLeft: true, status: true, note: true
+};
+
+// Описание колонок для модалки настройки
+const COLUMNS = [
+    { key: 'name', label: 'Название', always: true },
+    { key: 'installDate', label: 'Дата установки' },
+    { key: 'days', label: 'Срок (дней)' },
+    { key: 'dueDate', label: 'Дата замены' },
+    { key: 'daysLeft', label: 'Осталось дней' },
+    { key: 'status', label: 'Статус' },
+    { key: 'note', label: 'Примечание' }
+];
 
 const DEFAULT_FILTERS = [
     { name: 'Магистральный ХВС', category: 'Магистральный ХВС', installDate: today(), days: 180, note: '' },
@@ -17,11 +31,52 @@ const DEFAULT_FILTERS = [
     { name: 'Аквафор — K050', category: 'Аквафор — K050', installDate: today(), days: 180, note: '' }
 ];
 
-// ============ Утилиты (только те, которых нет в storage.js) ============
+// ============ Утилиты ============
 function $(id) { return document.getElementById(id); }
 function today() { return new Date().toISOString().slice(0, 10); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function formatDate(d) { return d.toLocaleDateString('ru-RU'); }
+
+// ============ Видимость колонок ============
+function applyColumnVisibility() {
+    document.querySelectorAll('#filters-table [data-col]').forEach(el => {
+        const col = el.dataset.col;
+        if (col === 'name' || col === 'actions') {
+            el.classList.remove('hidden-col');
+            return;
+        }
+        if (columnVisibility[col] === false) {
+            el.classList.add('hidden-col');
+        } else {
+            el.classList.remove('hidden-col');
+        }
+    });
+}
+
+async function loadColumnVisibility() {
+    const res = await window.api.getColumnVisibility();
+    columnVisibility = { ...columnVisibility, ...res };
+}
+
+async function saveColumnVisibility() {
+    await window.api.saveColumnVisibility(columnVisibility);
+}
+
+function renderColumnsList() {
+    const list = $('columns-list');
+    if (!list) return;
+    list.innerHTML = '';
+    for (const col of COLUMNS) {
+        const checked = col.always ? true : (columnVisibility[col.key] !== false);
+        const item = document.createElement('label');
+        item.className = 'column-item' + (col.always ? ' locked' : '');
+        item.innerHTML = `
+      <input type="checkbox" data-col-key="${col.key}" ${checked ? 'checked' : ''} ${col.always ? 'disabled' : ''}>
+      <span>${col.label}${col.always ? ' <small>(всегда)</small>' : ''}</span>
+    `;
+        list.appendChild(item);
+    }
+}
 
 // ============ Сортировка ============
 const sortState = {
@@ -118,14 +173,14 @@ function render() {
         let daysText = s.daysLeft < 0 ? `${Math.abs(s.daysLeft)} дн. проср.` : `${s.daysLeft} дн.`;
 
         tr.innerHTML = `
-      <td><strong>${escapeHtml(f.name)}</strong><br><small>${escapeHtml(f.category)}</small></td>
-      <td class="hide-mobile">${formatDate(parseDate(f.installDate))}</td>
-      <td class="hide-mobile">${f.days} дн.</td>
-      <td class="hide-mobile">${formatDate(s.dueDate)}</td>
-      <td>${daysText}</td>
-      <td><span class="badge ${statusClass}">${statusText}</span></td>
-      <td class="note-cell hide-tablet" data-id="${f.id}" title="Редактировать">${escapeHtml(f.note || '—')}</td>
-      <td class="actions">
+      <td data-col="name"><strong>${escapeHtml(f.name)}</strong><br><small>${escapeHtml(f.category)}</small></td>
+      <td data-col="installDate">${formatDate(parseDate(f.installDate))}</td>
+      <td data-col="days">${f.days} дн.</td>
+      <td data-col="dueDate">${formatDate(s.dueDate)}</td>
+      <td data-col="daysLeft">${daysText}</td>
+      <td data-col="status"><span class="badge ${statusClass}">${statusText}</span></td>
+      <td data-col="note" class="note-cell" data-id="${f.id}" title="Редактировать">${escapeHtml(f.note || '—')}</td>
+      <td data-col="actions" class="actions">
         <button data-action="replace" data-id="${f.id}">🔄</button>
         <button data-action="edit" data-id="${f.id}">✏️</button>
         <button data-action="delete" data-id="${f.id}">🗑️</button>
@@ -135,6 +190,7 @@ function render() {
     }
     renderSummary();
     updateSortIndicators('filters');
+    applyColumnVisibility();
 }
 
 function renderSummary() {
@@ -271,7 +327,6 @@ $('replace-form')?.addEventListener('submit', async (e) => {
     f.installDate = date;
     closeReplaceModal(); render(); await loadHistory(); await autoSave();
     showToast(`Фильтр «${f.name}» заменён`);
-    // Автоотправка списка в Telegram после замены
     const tgRes = await window.api.sendCurrentList();
     if (tgRes.success) console.log('Список отправлен в Telegram');
 });
@@ -281,6 +336,36 @@ $('btn-replace-cancel')?.addEventListener('click', closeReplaceModal);
 $('btn-replace-today')?.addEventListener('click', () => {
     $('replace-date').value = today();
     $('replace-form')?.requestSubmit();
+});
+
+// ============ Модалка колонок (НОВОЕ) ============
+function openColumnsModal() {
+    renderColumnsList();
+    $('columns-modal').classList.remove('hidden');
+}
+function closeColumnsModal() {
+    $('columns-modal').classList.add('hidden');
+}
+
+$('btn-columns')?.addEventListener('click', openColumnsModal);
+$('btn-columns-close')?.addEventListener('click', closeColumnsModal);
+
+$('columns-list')?.addEventListener('change', async (e) => {
+    const cb = e.target;
+    if (!cb.matches('input[type="checkbox"]')) return;
+    const key = cb.dataset.colKey;
+    if (!key) return;
+    columnVisibility[key] = cb.checked;
+    await saveColumnVisibility();
+    applyColumnVisibility();
+});
+
+$('btn-columns-reset')?.addEventListener('click', async () => {
+    for (const col of COLUMNS) columnVisibility[col.key] = true;
+    await saveColumnVisibility();
+    renderColumnsList();
+    applyColumnVisibility();
+    showToast('Показаны все колонки');
 });
 
 // ============ Вкладки ============
@@ -310,7 +395,7 @@ $('btn-check')?.addEventListener('click', async () => {
     showToast(`Проверено: ${res.checked}, требуют внимания: ${res.notified}`);
 });
 
-// ============ Импорт/Экспорт JSON (НОВОЕ) ============
+// ============ Импорт/Экспорт JSON ============
 $('btn-import-json')?.addEventListener('click', () => {
     $('file-import')?.click();
 });
@@ -318,23 +403,19 @@ $('btn-import-json')?.addEventListener('click', () => {
 $('file-import')?.addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    
     const statusEl = $('import-status');
     if (statusEl) {
         statusEl.textContent = '⏳ Чтение файла...';
         statusEl.style.color = '#475569';
     }
-    
     try {
         const text = await file.text();
         const res = await window.api.importFromJson(text);
-        
         if (res.success) {
             if (statusEl) {
                 statusEl.textContent = `✅ Импортировано фильтров: ${res.count}. Перезагрузка...`;
                 statusEl.style.color = '#166534';
             }
-            // Перезагружаем данные
             filters = [];
             history = [];
             await autoLoad();
@@ -358,8 +439,6 @@ $('file-import')?.addEventListener('change', async (e) => {
         }
         showToast('❌ Ошибка: ' + err.message);
     }
-    
-    // Сбрасываем input, чтобы можно было загрузить тот же файл повторно
     e.target.value = '';
 });
 
@@ -473,6 +552,7 @@ function showToast(msg) {
 (async function init() {
     try {
         if (!window.api) { console.error('window.api не определён'); return; }
+        await loadColumnVisibility();
         const loaded = await autoLoad();
         if (!loaded || filters.length === 0) {
             filters = DEFAULT_FILTERS.map(f => ({ id: uid(), ...f }));
