@@ -173,42 +173,65 @@ window.api = {
         return { checked: filters.length, notified: warn + danger };
     },
 
-    // НОВОЕ: Импорт данных из JSON-файла
+    // Импорт данных из JSON-файла с нормализацией
     importFromJson: async (jsonData) => {
         try {
-            const data = JSON.parse(jsonData);
-            
-            // Проверяем структуру
+            const raw = JSON.parse(jsonData);
+
+            function normalizeObject(obj) {
+                if (obj === null || obj === undefined) return obj;
+                if (typeof obj === 'string') return obj.trim();
+                if (Array.isArray(obj)) return obj.map(normalizeObject);
+                if (typeof obj === 'object') {
+                    const normalized = {};
+                    for (const [key, value] of Object.entries(obj)) {
+                        const cleanKey = key.trim();
+                        normalized[cleanKey] = normalizeObject(value);
+                    }
+                    return normalized;
+                }
+                return obj;
+            }
+
+            const data = normalizeObject(raw);
+
             if (!data.filters || !Array.isArray(data.filters)) {
                 return { success: false, error: 'Неверный формат: отсутствует массив filters' };
             }
-            
-            // Сохраняем фильтры
+
+            data.filters = data.filters.map(f => ({
+                ...f,
+                note: (f.note || '').trim(),
+                id: f.id || (Date.now().toString(36) + Math.random().toString(36).slice(2, 7)),
+                days: Number(f.days) || 180
+            }));
+
             Storage.save('filters-data', data);
-            
-            // Если есть история — тоже импортируем
+
             if (data.history && Array.isArray(data.history)) {
-                Storage.save('history-data', data.history);
+                const normalizedHistory = data.history.map(h => ({
+                    ...h,
+                    note: (h.note || '').trim()
+                }));
+                Storage.save('history-data', normalizedHistory);
             }
-            
-            // Если есть настройки уведомлений — импортируем
+
             if (data.notifSettings) {
-                Storage.save('notif-settings', data.notifSettings);
+                Storage.save('notif-settings', normalizeObject(data.notifSettings));
             }
-            
+
             return { success: true, count: data.filters.length };
         } catch (e) {
             return { success: false, error: 'Ошибка парсинга JSON: ' + e.message };
         }
     },
 
-    // НОВОЕ: Экспорт всех данных в JSON
     exportToJson: async () => {
         try {
             const filtersData = Storage.load('filters-data', { filters: [] });
             const historyData = Storage.load('history-data', []);
             const notifData = Storage.load('notif-settings', null);
-            
+
             const exportData = {
                 filters: filtersData.filters || [],
                 history: historyData,
@@ -216,10 +239,29 @@ window.api = {
                 exportDate: new Date().toISOString(),
                 version: '1.1.0'
             };
-            
+
             return { success: true, data: exportData };
         } catch (e) {
             return { success: false, error: e.message };
         }
+    },
+
+    // НОВОЕ: Видимость колонок
+    getColumnVisibility: async () => {
+        const defaults = {
+            name: true,
+            installDate: true,
+            days: true,
+            dueDate: true,
+            daysLeft: true,
+            status: true,
+            note: true
+        };
+        return Storage.load('column-visibility', defaults);
+    },
+
+    saveColumnVisibility: async (visibility) => {
+        Storage.save('column-visibility', visibility);
+        return { success: true };
     }
 };
