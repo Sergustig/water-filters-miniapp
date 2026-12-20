@@ -1,4 +1,5 @@
 // renderer.js — логика интерфейса для Telegram Mini App
+// С нормализацией данных при загрузке
 
 // ============ Данные ============
 let filters = [];
@@ -11,7 +12,6 @@ let columnVisibility = {
     daysLeft: true, status: true, note: true
 };
 
-// Описание колонок для модалки настройки
 const COLUMNS = [
     { key: 'name', label: 'Название', always: true },
     { key: 'installDate', label: 'Дата установки' },
@@ -37,6 +37,22 @@ function today() { return new Date().toISOString().slice(0, 10); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function formatDate(d) { return d.toLocaleDateString('ru-RU'); }
 
+// Нормализация данных (очистка пробелов из ключей и значений)
+function normalizeObject(obj) {
+    if (obj === null || obj === undefined) return obj;
+    if (typeof obj === 'string') return obj.trim();
+    if (Array.isArray(obj)) return obj.map(normalizeObject);
+    if (typeof obj === 'object') {
+        const normalized = {};
+        for (const [key, value] of Object.entries(obj)) {
+            const cleanKey = key.trim();
+            normalized[cleanKey] = normalizeObject(value);
+        }
+        return normalized;
+    }
+    return obj;
+}
+
 // ============ Видимость колонок ============
 function applyColumnVisibility() {
     document.querySelectorAll('#filters-table [data-col]').forEach(el => {
@@ -55,7 +71,7 @@ function applyColumnVisibility() {
 
 async function loadColumnVisibility() {
     const res = await window.api.getColumnVisibility();
-    columnVisibility = { ...columnVisibility, ...res };
+    columnVisibility = { ...columnVisibility, ...normalizeObject(res) };
 }
 
 async function saveColumnVisibility() {
@@ -149,8 +165,17 @@ async function autoLoad() {
     const res = await window.api.autoload();
     if (res.success) {
         try {
-            const data = JSON.parse(res.content);
-            filters = (data.filters || []).map(f => ({ id: f.id || uid(), note: f.note || '', ...f }));
+            const raw = JSON.parse(res.content);
+            const data = normalizeObject(raw);
+            filters = (data.filters || []).map(f => ({
+                id: f.id || uid(),
+                note: (f.note || '').trim(),
+                name: (f.name || '').trim(),
+                category: (f.category || '').trim(),
+                installDate: (f.installDate || '').trim(),
+                days: Number(f.days) || 180,
+                ...f
+            }));
             return true;
         } catch (e) { console.error('Ошибка автозагрузки', e); }
     }
@@ -171,6 +196,7 @@ function render() {
         if (s.status === 'danger') { statusText = 'Просрочен!'; statusClass = 'danger'; }
         else if (s.status === 'warn') { statusText = 'Скоро'; statusClass = 'warn'; }
         let daysText = s.daysLeft < 0 ? `${Math.abs(s.daysLeft)} дн. проср.` : `${s.daysLeft} дн.`;
+        const noteText = (f.note || '').trim();
 
         tr.innerHTML = `
       <td data-col="name"><strong>${escapeHtml(f.name)}</strong><br><small>${escapeHtml(f.category)}</small></td>
@@ -179,7 +205,7 @@ function render() {
       <td data-col="dueDate">${formatDate(s.dueDate)}</td>
       <td data-col="daysLeft">${daysText}</td>
       <td data-col="status"><span class="badge ${statusClass}">${statusText}</span></td>
-      <td data-col="note" class="note-cell" data-id="${f.id}" title="Редактировать">${escapeHtml(f.note || '—')}</td>
+      <td data-col="note" class="note-cell" data-id="${f.id}" title="Редактировать">${escapeHtml(noteText || '—')}</td>
       <td data-col="actions" class="actions">
         <button data-action="replace" data-id="${f.id}">🔄</button>
         <button data-action="edit" data-id="${f.id}">✏️</button>
@@ -227,10 +253,11 @@ function renderHistory() {
     const sorted = sortArray(history, sortState.history.field, sortState.history.dir, null);
     for (const h of sorted) {
         const tr = document.createElement('tr');
+        const noteText = (h.note || '').trim();
         tr.innerHTML = `
       <td>${formatDate(parseDate(h.date))}</td>
       <td><strong>${escapeHtml(h.name)}</strong></td>
-      <td>${escapeHtml(h.note || '—')}</td>
+      <td>${escapeHtml(noteText || '—')}</td>
     `;
         tbody.appendChild(tr);
     }
@@ -245,7 +272,7 @@ $('filters-body')?.addEventListener('click', async (e) => {
         const id = noteCell.dataset.id;
         const f = filters.find(x => x.id === id);
         if (!f) return;
-        const currentText = f.note || '';
+        const currentText = (f.note || '').trim();
         const input = document.createElement('input');
         input.type = 'text';
         input.value = currentText;
@@ -277,7 +304,7 @@ $('filters-body')?.addEventListener('click', async (e) => {
 function openModal(filter = null) {
     editId = filter ? filter.id : null;
     $('modal-title').textContent = filter ? 'Редактировать' : 'Добавить фильтр';
-    $('name').value = filter ? filter.name : '';
+    $('name').value = filter ? (filter.name || '') : '';
     $('category').value = filter ? filter.category : 'Магистральный ХВС';
     $('install-date').value = filter ? filter.installDate : today();
     $('days').value = filter ? filter.days : 180;
@@ -338,7 +365,7 @@ $('btn-replace-today')?.addEventListener('click', () => {
     $('replace-form')?.requestSubmit();
 });
 
-// ============ Модалка колонок (НОВОЕ) ============
+// ============ Модалка колонок ============
 function openColumnsModal() {
     renderColumnsList();
     $('columns-modal').classList.remove('hidden');
@@ -471,7 +498,7 @@ $('btn-history-clear')?.addEventListener('click', async () => {
 // ============ Настройки ============
 async function loadNotifSettings() {
     const res = await window.api.notifSettingsGet();
-    if (res.success) { notifSettings = res.settings; renderReminders(); }
+    if (res.success) { notifSettings = normalizeObject(res.settings); renderReminders(); }
 }
 
 function renderReminders() {
