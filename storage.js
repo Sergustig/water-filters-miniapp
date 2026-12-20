@@ -1,4 +1,6 @@
 // storage.js — эмуляция window.api для Telegram Mini App
+// С АВТОМАТИЧЕСКОЙ НОРМАЛИЗАЦИЕЙ ДАННЫХ (очистка пробелов в ключах)
+
 const Storage = {
     save(key, data) {
         try {
@@ -19,6 +21,22 @@ const Storage = {
     },
     remove(key) { localStorage.removeItem(key); }
 };
+
+// ============ НОРМАЛИЗАЦИЯ ДАННЫХ ============
+function normalizeObject(obj) {
+    if (obj === null || obj === undefined) return obj;
+    if (typeof obj === 'string') return obj.trim();
+    if (Array.isArray(obj)) return obj.map(normalizeObject);
+    if (typeof obj === 'object') {
+        const normalized = {};
+        for (const [key, value] of Object.entries(obj)) {
+            const cleanKey = key.trim();
+            normalized[cleanKey] = normalizeObject(value);
+        }
+        return normalized;
+    }
+    return obj;
+}
 
 // Утилиты для работы с датами
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
@@ -55,7 +73,6 @@ function buildFullListText(filters) {
     const parts = [];
     parts.push(`💧 <b>Текущий список фильтров</b>`);
     parts.push(`Всего: ${filters.length}\n`);
-
     for (const f of sorted) {
         const s = computeStatus(f);
         const installStr = parseDate(f.installDate).toLocaleDateString('ru-RU');
@@ -64,7 +81,6 @@ function buildFullListText(filters) {
         if (s.daysLeft < 0) daysStr = `❌ просрочен на ${Math.abs(s.daysLeft)} дн.`;
         else if (s.daysLeft === 0) daysStr = `⚠️ замена сегодня`;
         else daysStr = `✅ осталось ${s.daysLeft} дн.`;
-
         parts.push(`• <b>${escapeHtml(f.name)}</b> (${escapeHtml(f.category)})`);
         parts.push(`  📅 Установлен: ${installStr} | Замена: ${dueStr}`);
         parts.push(`  ⏳ ${daysStr}`);
@@ -104,26 +120,34 @@ async function sendTelegramMessage(text) {
     }
 }
 
-// Эмуляция window.api
+// ============ ЭМУЛЯЦИЯ window.api ============
 window.api = {
     autosave: async (content) => {
         try {
-            Storage.save('filters-data', JSON.parse(content));
+            const raw = JSON.parse(content);
+            const normalized = normalizeObject(raw);
+            Storage.save('filters-data', normalized);
             return { success: true };
         } catch (e) { return { success: false, error: e.message }; }
     },
 
     autoload: async () => {
         const data = Storage.load('filters-data');
-        if (data) return { success: true, content: JSON.stringify(data) };
+        if (data) {
+            const normalized = normalizeObject(data);
+            return { success: true, content: JSON.stringify(normalized) };
+        }
         return { success: false };
     },
 
-    historyLoad: async () => ({ success: true, history: Storage.load('history-data', []) }),
+    historyLoad: async () => {
+        const data = Storage.load('history-data', []);
+        return { success: true, history: normalizeObject(data) };
+    },
 
     historyAppend: async (entry) => {
         const history = Storage.load('history-data', []);
-        history.push(entry);
+        history.push(normalizeObject(entry));
         Storage.save('history-data', history);
         return { success: true };
     },
@@ -141,17 +165,19 @@ window.api = {
                 { id: 'r7', name: 'За 7 дней', daysBefore: 7, enabled: true, lastSentAt: null }
             ]
         };
-        return { success: true, settings: Storage.load('notif-settings', defaults) };
+        const data = Storage.load('notif-settings', defaults);
+        return { success: true, settings: normalizeObject(data) };
     },
 
     notifSettingsSave: async (settings) => {
-        Storage.save('notif-settings', settings);
+        Storage.save('notif-settings', normalizeObject(settings));
         return { success: true };
     },
 
     sendCurrentList: async () => {
         const data = Storage.load('filters-data', { filters: [] });
-        const filters = data.filters || [];
+        const normalized = normalizeObject(data);
+        const filters = normalized.filters || [];
         if (filters.length === 0) return { success: false, reason: 'empty' };
         const text = buildFullListText(filters);
         return await sendTelegramMessage(text);
@@ -163,7 +189,8 @@ window.api = {
 
     checkNow: async () => {
         const data = Storage.load('filters-data', { filters: [] });
-        const filters = data.filters || [];
+        const normalized = normalizeObject(data);
+        const filters = normalized.filters || [];
         let warn = 0, danger = 0;
         for (const f of filters) {
             const s = computeStatus(f);
@@ -173,26 +200,9 @@ window.api = {
         return { checked: filters.length, notified: warn + danger };
     },
 
-    // Импорт данных из JSON-файла с нормализацией
     importFromJson: async (jsonData) => {
         try {
             const raw = JSON.parse(jsonData);
-
-            function normalizeObject(obj) {
-                if (obj === null || obj === undefined) return obj;
-                if (typeof obj === 'string') return obj.trim();
-                if (Array.isArray(obj)) return obj.map(normalizeObject);
-                if (typeof obj === 'object') {
-                    const normalized = {};
-                    for (const [key, value] of Object.entries(obj)) {
-                        const cleanKey = key.trim();
-                        normalized[cleanKey] = normalizeObject(value);
-                    }
-                    return normalized;
-                }
-                return obj;
-            }
-
             const data = normalizeObject(raw);
 
             if (!data.filters || !Array.isArray(data.filters)) {
@@ -209,11 +219,7 @@ window.api = {
             Storage.save('filters-data', data);
 
             if (data.history && Array.isArray(data.history)) {
-                const normalizedHistory = data.history.map(h => ({
-                    ...h,
-                    note: (h.note || '').trim()
-                }));
-                Storage.save('history-data', normalizedHistory);
+                Storage.save('history-data', data.history.map(h => ({ ...h, note: (h.note || '').trim() })));
             }
 
             if (data.notifSettings) {
@@ -228,9 +234,9 @@ window.api = {
 
     exportToJson: async () => {
         try {
-            const filtersData = Storage.load('filters-data', { filters: [] });
-            const historyData = Storage.load('history-data', []);
-            const notifData = Storage.load('notif-settings', null);
+            const filtersData = normalizeObject(Storage.load('filters-data', { filters: [] }));
+            const historyData = normalizeObject(Storage.load('history-data', []));
+            const notifData = normalizeObject(Storage.load('notif-settings', null));
 
             const exportData = {
                 filters: filtersData.filters || [],
@@ -246,22 +252,16 @@ window.api = {
         }
     },
 
-    // НОВОЕ: Видимость колонок
     getColumnVisibility: async () => {
         const defaults = {
-            name: true,
-            installDate: true,
-            days: true,
-            dueDate: true,
-            daysLeft: true,
-            status: true,
-            note: true
+            name: true, installDate: true, days: true, dueDate: true,
+            daysLeft: true, status: true, note: true
         };
-        return Storage.load('column-visibility', defaults);
+        return normalizeObject(Storage.load('column-visibility', defaults));
     },
 
     saveColumnVisibility: async (visibility) => {
-        Storage.save('column-visibility', visibility);
+        Storage.save('column-visibility', normalizeObject(visibility));
         return { success: true };
     }
 };
