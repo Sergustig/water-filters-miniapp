@@ -119,9 +119,12 @@ function render() {
 
         tr.innerHTML = `
       <td><strong>${escapeHtml(f.name)}</strong><br><small>${escapeHtml(f.category)}</small></td>
+      <td class="hide-mobile">${formatDate(parseDate(f.installDate))}</td>
+      <td class="hide-mobile">${f.days} дн.</td>
+      <td class="hide-mobile">${formatDate(s.dueDate)}</td>
       <td>${daysText}</td>
       <td><span class="badge ${statusClass}">${statusText}</span></td>
-      <td class="note-cell" data-id="${f.id}" title="Редактировать">${escapeHtml(f.note || '—')}</td>
+      <td class="note-cell hide-tablet" data-id="${f.id}" title="Редактировать">${escapeHtml(f.note || '—')}</td>
       <td class="actions">
         <button data-action="replace" data-id="${f.id}">🔄</button>
         <button data-action="edit" data-id="${f.id}">✏️</button>
@@ -305,6 +308,76 @@ $('btn-send-list')?.addEventListener('click', async () => {
 $('btn-check')?.addEventListener('click', async () => {
     const res = await window.api.checkNow();
     showToast(`Проверено: ${res.checked}, требуют внимания: ${res.notified}`);
+});
+
+// ============ Импорт/Экспорт JSON (НОВОЕ) ============
+$('btn-import-json')?.addEventListener('click', () => {
+    $('file-import')?.click();
+});
+
+$('file-import')?.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    
+    const statusEl = $('import-status');
+    if (statusEl) {
+        statusEl.textContent = '⏳ Чтение файла...';
+        statusEl.style.color = '#475569';
+    }
+    
+    try {
+        const text = await file.text();
+        const res = await window.api.importFromJson(text);
+        
+        if (res.success) {
+            if (statusEl) {
+                statusEl.textContent = `✅ Импортировано фильтров: ${res.count}. Перезагрузка...`;
+                statusEl.style.color = '#166534';
+            }
+            // Перезагружаем данные
+            filters = [];
+            history = [];
+            await autoLoad();
+            await loadHistory();
+            await loadNotifSettings();
+            render();
+            renderHistory();
+            renderReminders();
+            showToast(`✅ Импортировано ${res.count} фильтров`);
+        } else {
+            if (statusEl) {
+                statusEl.textContent = '❌ ' + res.error;
+                statusEl.style.color = '#991b1b';
+            }
+            showToast('❌ Ошибка импорта: ' + res.error);
+        }
+    } catch (err) {
+        if (statusEl) {
+            statusEl.textContent = '❌ Ошибка чтения файла';
+            statusEl.style.color = '#991b1b';
+        }
+        showToast('❌ Ошибка: ' + err.message);
+    }
+    
+    // Сбрасываем input, чтобы можно было загрузить тот же файл повторно
+    e.target.value = '';
+});
+
+$('btn-export-json')?.addEventListener('click', async () => {
+    const res = await window.api.exportToJson();
+    if (res.success) {
+        const jsonStr = JSON.stringify(res.data, null, 2);
+        const blob = new Blob([jsonStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `filters-backup-${today()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('📤 Экспорт завершён');
+    } else {
+        showToast('❌ Ошибка экспорта: ' + res.error);
+    }
 });
 
 // ============ История ============
