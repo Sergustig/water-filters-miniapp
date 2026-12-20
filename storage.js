@@ -20,7 +20,7 @@ const Storage = {
     remove(key) { localStorage.removeItem(key); }
 };
 
-// Утилиты для работы с датами (дублируем из renderer.js, чтобы storage.js был независим)
+// Утилиты для работы с датами
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
 function parseDate(s) {
@@ -79,12 +79,6 @@ async function sendTelegramMessage(text) {
     const tg = window.Telegram?.WebApp;
     if (!tg) return { success: false, reason: 'no-telegram' };
 
-    // Получаем токен бота из initData (его передаёт бот при запуске)
-    // В реальности токен НЕ должен быть на клиенте — отправку делает бот.
-    // Но для простоты Mini App используем метод Telegram.WebApp.sendData
-    // и обрабатываем отправку через бота.
-
-    // Альтернатива: используем прямой запрос, если токен передан через URL-параметр
     const urlParams = new URLSearchParams(window.location.search);
     const token = urlParams.get('bot_token');
     const chatId = urlParams.get('chat_id') || tg.initDataUnsafe?.user?.id;
@@ -168,7 +162,6 @@ window.api = {
     },
 
     checkNow: async () => {
-        // В Mini App системных уведомлений нет — просто возвращаем статусы
         const data = Storage.load('filters-data', { filters: [] });
         const filters = data.filters || [];
         let warn = 0, danger = 0;
@@ -178,5 +171,55 @@ window.api = {
             else if (s.status === 'danger') danger++;
         }
         return { checked: filters.length, notified: warn + danger };
+    },
+
+    // НОВОЕ: Импорт данных из JSON-файла
+    importFromJson: async (jsonData) => {
+        try {
+            const data = JSON.parse(jsonData);
+            
+            // Проверяем структуру
+            if (!data.filters || !Array.isArray(data.filters)) {
+                return { success: false, error: 'Неверный формат: отсутствует массив filters' };
+            }
+            
+            // Сохраняем фильтры
+            Storage.save('filters-data', data);
+            
+            // Если есть история — тоже импортируем
+            if (data.history && Array.isArray(data.history)) {
+                Storage.save('history-data', data.history);
+            }
+            
+            // Если есть настройки уведомлений — импортируем
+            if (data.notifSettings) {
+                Storage.save('notif-settings', data.notifSettings);
+            }
+            
+            return { success: true, count: data.filters.length };
+        } catch (e) {
+            return { success: false, error: 'Ошибка парсинга JSON: ' + e.message };
+        }
+    },
+
+    // НОВОЕ: Экспорт всех данных в JSON
+    exportToJson: async () => {
+        try {
+            const filtersData = Storage.load('filters-data', { filters: [] });
+            const historyData = Storage.load('history-data', []);
+            const notifData = Storage.load('notif-settings', null);
+            
+            const exportData = {
+                filters: filtersData.filters || [],
+                history: historyData,
+                notifSettings: notifData,
+                exportDate: new Date().toISOString(),
+                version: '1.1.0'
+            };
+            
+            return { success: true, data: exportData };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
     }
 };
