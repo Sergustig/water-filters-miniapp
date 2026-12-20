@@ -1,0 +1,220 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg-color, #f0f4f8);
+    color: var(--text-color, #1e293b);
+    padding: 12px;
+    padding-bottom: 80px; /* Отступ под MainButton Telegram */
+    transition: background 0.2s, color 0.2s;
+}
+
+/* Светлая тема (по умолчанию) */
+body, body.light {
+    --bg-color: #f0f4f8;
+    --text-color: #1e293b;
+    --card-bg: #ffffff;
+    --border-color: #e2e8f0;
+    --muted-color: #64748b;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+}
+
+/* Тёмная тема Telegram */
+body.dark {
+    --bg-color: #1c1c1e;
+    --text-color: #ffffff;
+    --card-bg: #2c2c2e;
+    --border-color: #3a3a3c;
+    --muted-color: #98989f;
+    --primary: #0a84ff;
+    --primary-hover: #0070e0;
+}
+
+header {
+    background: var(--card-bg);
+    padding: 14px;
+    border-radius: 12px;
+    margin-bottom: 12px;
+}
+h1 { font-size: 20px; margin-bottom: 10px; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--border-color); }
+.tab {
+    flex: 1;
+    padding: 10px 8px;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--muted-color);
+    border-bottom: 3px solid transparent;
+    margin-bottom: -2px;
+    transition: 0.2s;
+}
+.tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+main { display: none; }
+main.active { display: block; }
+
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+
+button {
+    padding: 10px 14px;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+    color: var(--text-color);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    flex: 1;
+    min-width: 0;
+}
+button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+button.primary:active { background: var(--primary-hover); }
+button.danger-btn { color: #dc2626; border-color: #fecaca; }
+
+.summary { display: flex; gap: 8px; margin-bottom: 12px; }
+.summary .card {
+    flex: 1;
+    padding: 10px;
+    border-radius: 10px;
+    background: var(--card-bg);
+    text-align: center;
+}
+.summary .card .num { font-size: 22px; font-weight: 700; }
+.summary .card.ok { background: #dcfce7; color: #166534; }
+.summary .card.warn { background: #fef3c7; color: #92400e; }
+.summary .card.danger { background: #fee2e2; color: #991b1b; }
+body.dark .summary .card.ok { background: #14532d; color: #bbf7d0; }
+body.dark .summary .card.warn { background: #78350f; color: #fde68a; }
+body.dark .summary .card.danger { background: #7f1d1d; color: #fecaca; }
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    background: var(--card-bg);
+    border-radius: 10px;
+    overflow: hidden;
+}
+th, td { padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--border-color); }
+th {
+    background: var(--bg-color);
+    font-weight: 600;
+    color: var(--muted-color);
+    font-size: 11px;
+    text-transform: uppercase;
+}
+th.sortable { cursor: pointer; }
+th.sort-asc, th.sort-desc { color: var(--primary); }
+
+.badge {
+    padding: 3px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.badge.ok { background: #dcfce7; color: #166534; }
+.badge.warn { background: #fef3c7; color: #92400e; }
+.badge.danger { background: #fee2e2; color: #991b1b; }
+body.dark .badge.ok { background: #14532d; color: #bbf7d0; }
+body.dark .badge.warn { background: #78350f; color: #fde68a; }
+body.dark .badge.danger { background: #7f1d1d; color: #fecaca; }
+
+.actions button {
+    padding: 6px 8px;
+    font-size: 14px;
+    margin-right: 2px;
+    background: transparent;
+    border: none;
+    flex: 0;
+}
+
+.note-cell {
+    cursor: pointer;
+    color: var(--muted-color);
+    font-style: italic;
+    max-width: 120px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.inline-edit-input {
+    width: 100%;
+    padding: 6px;
+    border: 1px solid var(--primary);
+    border-radius: 6px;
+    font-size: 13px;
+    background: var(--card-bg);
+    color: var(--text-color);
+}
+
+.empty-msg { text-align: center; color: var(--muted-color); padding: 30px; font-style: italic; }
+.hidden { display: none !important; }
+
+/* Настройки */
+.card-panel {
+    background: var(--card-bg);
+    padding: 16px;
+    border-radius: 12px;
+    margin-bottom: 12px;
+}
+.card-panel h2 { font-size: 16px; margin-bottom: 8px; }
+.hint { font-size: 12px; color: var(--muted-color); margin-bottom: 10px; line-height: 1.4; }
+
+.reminders-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.reminder-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px; background: var(--bg-color); border-radius: 8px;
+}
+.reminder-item.disabled { opacity: 0.5; }
+.rem-info { flex: 1; }
+.rem-name { font-weight: 600; font-size: 14px; }
+.rem-days { font-size: 12px; color: var(--muted-color); }
+.reminder-add { display: flex; gap: 8px; }
+.reminder-add input {
+    padding: 8px; border: 1px solid var(--border-color); border-radius: 8px;
+    font-size: 14px; background: var(--card-bg); color: var(--text-color);
+}
+.reminder-add input[type="text"] { flex: 2; }
+.reminder-add input[type="number"] { flex: 1; }
+.empty-reminders { text-align: center; color: var(--muted-color); padding: 15px; font-style: italic; }
+.icon-btn { padding: 6px 10px; font-size: 16px; background: transparent; border: none; flex: 0; }
+
+/* Модальное окно */
+.modal {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.5);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100;
+}
+.modal.hidden { display: none; }
+.modal-content {
+    background: var(--card-bg);
+    padding: 20px;
+    border-radius: 14px;
+    width: 92vw;
+    max-width: 420px;
+    max-height: 90vh;
+    overflow-y: auto;
+}
+.modal-content h2 { margin-bottom: 14px; font-size: 17px; }
+.modal-content label {
+    display: block; margin-bottom: 12px;
+    font-size: 12px; font-weight: 600; color: var(--muted-color);
+}
+.modal-content input, .modal-content select {
+    width: 100%; margin-top: 4px;
+    padding: 10px; border: 1px solid var(--border-color);
+    border-radius: 8px; font-size: 14px;
+    background: var(--bg-color); color: var(--text-color);
+}
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.replace-info {
+    font-size: 13px; color: var(--muted-color);
+    background: var(--bg-color); padding: 10px;
+    border-radius: 8px; margin-bottom: 12px;
+}

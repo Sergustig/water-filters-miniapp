@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Учёт фильтров</title>
+  <link rel="stylesheet" href="styles.css">
+  <!-- Telegram WebApp SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>💧 Фильтры</h1>
+    <div class="tabs">
+      <button class="tab active" data-tab="filters">Фильтры</button>
+      <button class="tab" data-tab="history">История</button>
+      <button class="tab" data-tab="settings">Настройки</button>
+    </div>
+  </header>
+
+  <!-- ================= ФИЛЬТРЫ ================= -->
+  <main id="tab-filters" class="tab-panel active">
+    <div class="toolbar">
+      <button id="btn-send-list" class="primary">📤 Отправить список</button>
+      <button id="btn-check">🔔 Проверить</button>
+      <button id="btn-add">➕ Добавить</button>
+    </div>
+
+    <div id="summary" class="summary"></div>
+
+    <table id="filters-table">
+      <thead>
+        <tr>
+          <th class="sortable" data-sort="name">Название<span class="sort-ind"></span></th>
+          <th class="sortable" data-sort="daysLeft">Осталось<span class="sort-ind"></span></th>
+          <th class="sortable" data-sort="status">Статус<span class="sort-ind"></span></th>
+          <th class="sortable" data-sort="note">Примечание<span class="sort-ind"></span></th>
+          <th>⚙️</th>
+        </tr>
+      </thead>
+      <tbody id="filters-body"></tbody>
+    </table>
+  </main>
+
+  <!-- ================= ИСТОРИЯ ================= -->
+  <main id="tab-history" class="tab-panel">
+    <div class="toolbar">
+      <button id="btn-history-clear" class="danger-btn">🗑️ Очистить</button>
+    </div>
+    <div id="history-summary" class="summary"></div>
+    <table id="history-table">
+      <thead>
+        <tr>
+          <th class="sortable" data-sort="date">Дата<span class="sort-ind"></span></th>
+          <th>Фильтр</th>
+          <th>Примечание</th>
+        </tr>
+      </thead>
+      <tbody id="history-body"></tbody>
+    </table>
+    <p id="history-empty" class="empty-msg hidden">
+      История пуста. Отметьте замену кнопкой 🔄.
+    </p>
+  </main>
+
+  <!-- ================= НАСТРОЙКИ ================= -->
+  <main id="tab-settings" class="tab-panel">
+    <section class="card-panel">
+      <h2>🔔 Напоминания</h2>
+      <p class="hint">Напоминания приходят в Telegram от бота.</p>
+      <div id="reminders-list" class="reminders-list"></div>
+      <div class="reminder-add">
+        <input type="text" id="new-reminder-name" placeholder="Название">
+        <input type="number" id="new-reminder-days" value="30">
+        <button type="button" id="btn-add-reminder" class="primary">➕</button>
+      </div>
+      <p id="reminders-status" class="hint"></p>
+    </section>
+
+    <section class="card-panel">
+      <h2>📱 Telegram</h2>
+      <p class="hint">
+        Токен бота и Chat ID уже настроены автоматически (это ваш бот, через который вы открыли приложение).
+      </p>
+      <p class="hint" id="tg-status"></p>
+    </section>
+  </main>
+
+  <!-- ================= МОДАЛКА: ДОБАВИТЬ/РЕДАКТИРОВАТЬ ================= -->
+  <div id="modal" class="modal hidden">
+    <div class="modal-content">
+      <h2 id="modal-title">Добавить фильтр</h2>
+      <form id="filter-form">
+        <input type="hidden" id="edit-id">
+        <label>Название:
+          <input type="text" id="name" required placeholder="Например: Магистральный ХВС">
+        </label>
+        <label>Категория:
+          <select id="category">
+            <option value="Магистральный ХВС">Магистральный ХВС</option>
+            <option value="Магистральный ГВС">Магистральный ГВС</option>
+            <option value="Аквафор — KP5">Аквафор — KP5</option>
+            <option value="Аквафор — K2">Аквафор — K2</option>
+            <option value="Аквафор — K7M">Аквафор — K7M</option>
+            <option value="Аквафор — K050">Аквафор — K050</option>
+            <option value="Другое">Другое</option>
+          </select>
+        </label>
+        <label>Дата установки:
+          <input type="date" id="install-date" required>
+        </label>
+        <label>Срок замены (дней):
+          <input type="number" id="days" min="1" required value="180">
+        </label>
+        <label>Примечание:
+          <input type="text" id="note" placeholder="Куплен в Леруа">
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel">Отмена</button>
+          <button type="submit" class="primary">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= МОДАЛКА: ЗАМЕНА ================= -->
+  <div id="replace-modal" class="modal hidden">
+    <div class="modal-content">
+      <h2>🔄 Замена фильтра</h2>
+      <p id="replace-filter-name" class="replace-info"></p>
+      <form id="replace-form">
+        <label>Дата замены:
+          <input type="date" id="replace-date" required>
+        </label>
+        <label>Примечание:
+          <input type="text" id="replace-note" placeholder="Необязательно">
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="btn-replace-cancel">Отмена</button>
+          <button type="button" id="btn-replace-today">Сегодня</button>
+          <button type="submit" class="primary">Подтвердить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Скрипты -->
+  <script src="storage.js"></script>
+  <script src="telegram-init.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

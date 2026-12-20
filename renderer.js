@@ -1,0 +1,424 @@
+// renderer.js — логика интерфейса (адаптировано для Telegram Mini App)
+let filters = [];
+let history = [];
+let editId = null;
+let replaceTarget = null;
+let notifSettings = { telegram: { enabled: true, token: '', chatId: '' }, reminders: [] };
+
+const MS_PER_DAY = 1000 * 60 * 60 * 24;
+
+const DEFAULT_FILTERS = [
+    { name: 'Магистральный ХВС', category: 'Магистральный ХВС', installDate: today(), days: 180, note: '' },
+    { name: 'Магистральный ГВС', category: 'Магистральный ГВС', installDate: today(), days: 180, note: '' },
+    { name: 'Аквафор — KP5',  category: 'Аквафор — KP5',  installDate: today(), days: 180, note: '' },
+    { name: 'Аквафор — K2',   category: 'Аквафор — K2',   installDate: today(), days: 180, note: '' },
+    { name: 'Аквафор — K7M',  category: 'Аквафор — K7M',  installDate: today(), days: 180, note: '' },
+    { name: 'Аквафор — K050', category: 'Аквафор — K050', installDate: today(), days: 180, note: '' }
+];
+
+function $(id) { return document.getElementById(id); }
+function today() { return new Date().toISOString().slice(0, 10); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+function parseDate(s) {
+    if (!s || typeof s !== 'string') return new Date();
+    const match = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return new Date();
+    const [, y, m, d] = match;
+    const date = new Date(Number(y), Number(m) - 1, Number(d));
+    return isNaN(date.getTime()) ? new Date() : date;
+}
+
+function formatDate(d) { return d.toLocaleDateString('ru-RU'); }
+
+function computeStatus(f) {
+    const install = parseDate(f.installDate);
+    const dueDate = new Date(install.getTime() + f.days * MS_PER_DAY);
+    const todayMid = new Date(); todayMid.setHours(0, 0, 0, 0);
+    const daysLeft = Math.ceil((dueDate - todayMid) / MS_PER_DAY);
+    let status = 'ok';
+    if (daysLeft < 0) status = 'danger';
+    else if (daysLeft <= 7) status = 'warn';
+    return { dueDate, daysLeft, status };
+}
+
+function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ============ Сортировка ============
+const sortState = { filters: { field: 'daysLeft', dir: 1 }, history: { field: 'date', dir: -1 } };
+
+function sortArray(arr, field, dir, computeFn) {
+    return [...arr].sort((a, b) => {
+        let valA = a[field], valB = b[field];
+        if (computeFn) {
+            const sa = computeFn(a), sb = computeFn(b);
+            if (field === 'status') { const o = { danger: 0, warn: 1, ok: 2 }; valA = o[sa.status]; valB = o[sb.status]; }
+            else if (field === 'daysLeft') { valA = sa.daysLeft; valB = sb.daysLeft; }
+            else if (field === 'dueDate') { valA = sa.dueDate.getTime(); valB = sb.dueDate.getTime(); }
+        } else if (field === 'date' || field === 'installDate') {
+            valA = parseDate(a[field]).getTime(); valB = parseDate(b[field]).getTime();
+        } else if (typeof valA === 'string') {
+            valA = (valA || '').toLowerCase(); valB = (valB || '').toLowerCase();
+        }
+        if (valA < valB) return -1 * dir;
+        if (valA > valB) return 1 * dir;
+        return 0;
+    });
+}
+
+function updateSortIndicators(which) {
+    const tableId = which === 'filters' ? 'filters-table' : 'history-table';
+    const table = $(tableId);
+    if (!table) return;
+    const state = sortState[which];
+    table.querySelectorAll('th.sortable').forEach(th => {
+        const ind = th.querySelector('.sort-ind');
+        th.classList.remove('sort-asc', 'sort-desc');
+        if (ind) ind.textContent = '';
+        if (th.dataset.sort === state.field) {
+            th.classList.add(state.dir === 1 ? 'sort-asc' : 'sort-desc');
+            if (ind) ind.textContent = state.dir === 1 ? ' ▲' : ' ▼';
+        }
+    });
+}
+
+function setupSortHandlers(which, tableId) {
+    const table = $(tableId);
+    if (!table) return;
+    table.querySelectorAll('th.sortable').forEach(th => {
+        th.addEventListener('click', () => {
+            const field = th.dataset.sort;
+            const state = sortState[which];
+            if (state.field === field) state.dir = -state.dir;
+            else { state.field = field; state.dir = 1; }
+            if (which === 'filters') render(); else renderHistory();
+        });
+    });
+}
+
+// ============ Сохранение / загрузка ============
+async function autoSave() { await window.api.autosave(JSON.stringify({ filters }, null, 2)); }
+
+async function autoLoad() {
+    const res = await window.api.autoload();
+    if (res.success) {
+        try {
+            const data = JSON.parse(res.content);
+            filters = (data.filters || []).map(f => ({ id: f.id || uid(), note: f.note || '', ...f }));
+            return true;
+        } catch (e) { console.error('Ошибка автозагрузки', e); }
+    }
+    return false;
+}
+
+// ============ Рендер ============
+function render() {
+    const tbody = $('filters-body');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    const sorted = sortArray(filters, sortState.filters.field, sortState.filters.dir, computeStatus);
+
+    for (const f of sorted) {
+        const s = computeStatus(f);
+        const tr = document.createElement('tr');
+        let statusText = 'В норме', statusClass = 'ok';
+        if (s.status === 'danger') { statusText = 'Просрочен!'; statusClass = 'danger'; }
+        else if (s.status === 'warn') { statusText = 'Скоро'; statusClass = 'warn'; }
+        let daysText = s.daysLeft < 0 ? `${Math.abs(s.daysLeft)} дн. проср.` : `${s.daysLeft} дн.`;
+
+        tr.innerHTML = `
+      <td><strong>${escapeHtml(f.name)}</strong><br><small>${escapeHtml(f.category)}</small></td>
+      <td>${daysText}</td>
+      <td><span class="badge ${statusClass}">${statusText}</span></td>
+      <td class="note-cell" data-id="${f.id}" title="Редактировать">${escapeHtml(f.note || '—')}</td>
+      <td class="actions">
+        <button data-action="replace" data-id="${f.id}">🔄</button>
+        <button data-action="edit" data-id="${f.id}">✏️</button>
+        <button data-action="delete" data-id="${f.id}">🗑️</button>
+      </td>
+    `;
+        tbody.appendChild(tr);
+    }
+    renderSummary();
+    updateSortIndicators('filters');
+}
+
+function renderSummary() {
+    const el = $('summary');
+    if (!el) return;
+    let ok = 0, warn = 0, danger = 0;
+    for (const f of filters) {
+        const s = computeStatus(f);
+        if (s.status === 'ok') ok++;
+        else if (s.status === 'warn') warn++;
+        else danger++;
+    }
+    el.innerHTML = `
+    <div class="card ok"><div class="num">${ok}</div>Норма</div>
+    <div class="card warn"><div class="num">${warn}</div>Скоро</div>
+    <div class="card danger"><div class="num">${danger}</div>Просрочено</div>
+  `;
+}
+
+function renderHistory() {
+    const tbody = $('history-body');
+    const emptyMsg = $('history-empty');
+    const summary = $('history-summary');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    if (history.length === 0) {
+        if (emptyMsg) emptyMsg.classList.remove('hidden');
+        if (summary) summary.innerHTML = '';
+        updateSortIndicators('history');
+        return;
+    }
+    if (emptyMsg) emptyMsg.classList.add('hidden');
+    const sorted = sortArray(history, sortState.history.field, sortState.history.dir, null);
+    for (const h of sorted) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+      <td>${formatDate(parseDate(h.date))}</td>
+      <td><strong>${escapeHtml(h.name)}</strong></td>
+      <td>${escapeHtml(h.note || '—')}</td>
+    `;
+        tbody.appendChild(tr);
+    }
+    if (summary) summary.innerHTML = `<div class="card"><div class="num">${history.length}</div>Замен</div>`;
+    updateSortIndicators('history');
+}
+
+// ============ Inline-редактирование ============
+$('filters-body')?.addEventListener('click', async (e) => {
+    const noteCell = e.target.closest('.note-cell');
+    if (noteCell && e.target === noteCell) {
+        const id = noteCell.dataset.id;
+        const f = filters.find(x => x.id === id);
+        if (!f) return;
+        const currentText = f.note || '';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.value = currentText;
+        input.className = 'inline-edit-input';
+        noteCell.textContent = '';
+        noteCell.appendChild(input);
+        input.focus();
+        const save = async () => { f.note = input.value.trim(); render(); await autoSave(); };
+        input.addEventListener('blur', save);
+        input.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') { ev.preventDefault(); input.blur(); }
+            else if (ev.key === 'Escape') { noteCell.textContent = escapeHtml(currentText || '—'); }
+        });
+        return;
+    }
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const action = btn.dataset.action;
+    const f = filters.find(x => x.id === id);
+    if (!f) return;
+    if (action === 'edit') openModal(f);
+    else if (action === 'delete') {
+        if (confirm(`Удалить «${f.name}»?`)) { filters = filters.filter(x => x.id !== id); render(); autoSave(); }
+    } else if (action === 'replace') openReplaceModal(f);
+});
+
+// ============ Модальные окна ============
+function openModal(filter = null) {
+    editId = filter ? filter.id : null;
+    $('modal-title').textContent = filter ? 'Редактировать' : 'Добавить фильтр';
+    $('name').value = filter ? filter.name : '';
+    $('category').value = filter ? filter.category : 'Магистральный ХВС';
+    $('install-date').value = filter ? filter.installDate : today();
+    $('days').value = filter ? filter.days : 180;
+    $('note').value = filter ? (filter.note || '') : '';
+    $('modal').classList.remove('hidden');
+}
+
+function closeModal() { $('modal').classList.add('hidden'); editId = null; }
+
+function openReplaceModal(filter) {
+    replaceTarget = filter;
+    $('replace-filter-name').textContent = `${filter.name} · ${filter.category} · ${filter.days} дн.`;
+    $('replace-date').value = today();
+    $('replace-note').value = '';
+    $('replace-modal').classList.remove('hidden');
+}
+
+function closeReplaceModal() { $('replace-modal').classList.add('hidden'); replaceTarget = null; }
+
+$('filter-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const data = {
+        name: $('name').value.trim(), category: $('category').value,
+        installDate: $('install-date').value, days: parseInt($('days').value, 10),
+        note: $('note').value.trim()
+    };
+    if (editId) {
+        const idx = filters.findIndex(f => f.id === editId);
+        if (idx >= 0) filters[idx] = { id: editId, ...data };
+    } else filters.push({ id: uid(), ...data });
+    closeModal(); render(); await autoSave();
+});
+
+$('replace-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!replaceTarget) return;
+    const date = $('replace-date').value;
+    const note = $('replace-note').value.trim();
+    if (!date) { alert('Укажите дату'); return; }
+    const f = replaceTarget;
+    await window.api.historyAppend({
+        id: uid(), date, name: f.name, category: f.category,
+        prevInstallDate: f.installDate, days: f.days, note
+    });
+    f.installDate = date;
+    closeReplaceModal(); render(); await loadHistory(); await autoSave();
+    showToast(`Фильтр «${f.name}» заменён`);
+    // Автоотправка списка в Telegram
+    const tgRes = await window.api.sendCurrentList();
+    if (tgRes.success) console.log('Список отправлен в Telegram');
+});
+
+$('btn-cancel')?.addEventListener('click', closeModal);
+$('btn-replace-cancel')?.addEventListener('click', closeReplaceModal);
+$('btn-replace-today')?.addEventListener('click', () => {
+    $('replace-date').value = today();
+    $('replace-form')?.requestSubmit();
+});
+
+// ============ Вкладки ============
+document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+        tab.classList.add('active');
+        $(`tab-${tab.dataset.tab}`)?.classList.add('active');
+    });
+});
+
+// ============ Кнопки ============
+$('btn-add')?.addEventListener('click', () => openModal());
+
+$('btn-send-list')?.addEventListener('click', async () => {
+    const res = await window.api.sendCurrentList();
+    if (res.success) showToast('✅ Список отправлен в Telegram');
+    else if (res.reason === 'not-configured') showToast('⚠️ Telegram не настроен');
+    else if (res.reason === 'empty') showToast('Список пуст');
+    else showToast('❌ Ошибка: ' + (res.error || ''));
+});
+
+$('btn-check')?.addEventListener('click', async () => {
+    const res = await window.api.checkNow();
+    showToast(`Проверено: ${res.checked}, требуют внимания: ${res.notified}`);
+});
+
+// ============ История ============
+async function loadHistory() {
+    const res = await window.api.historyLoad();
+    if (res.success) { history = res.history || []; renderHistory(); }
+}
+$('btn-history-clear')?.addEventListener('click', async () => {
+    if (confirm('Очистить историю?')) { await window.api.historyClear(); await loadHistory(); showToast('Очищено'); }
+});
+
+// ============ Настройки ============
+async function loadNotifSettings() {
+    const res = await window.api.notifSettingsGet();
+    if (res.success) { notifSettings = res.settings; renderReminders(); }
+}
+
+function renderReminders() {
+    const list = $('reminders-list');
+    if (!list) return;
+    list.innerHTML = '';
+    if (!notifSettings.reminders?.length) {
+        list.innerHTML = '<div class="empty-reminders">Нет напоминаний</div>';
+        return;
+    }
+    for (const rem of notifSettings.reminders) {
+        const daysText = rem.daysBefore > 0 ? `за ${rem.daysBefore} дн.` :
+                         (rem.daysBefore === 0 ? 'в день замены' : `через ${Math.abs(rem.daysBefore)} дн.`);
+        const item = document.createElement('div');
+        item.className = 'reminder-item' + (rem.enabled ? '' : ' disabled');
+        item.innerHTML = `
+      <input type="checkbox" ${rem.enabled ? 'checked' : ''} data-rem-toggle="${rem.id}">
+      <div class="rem-info">
+        <div class="rem-name">${escapeHtml(rem.name)}</div>
+        <div class="rem-days">${daysText}</div>
+      </div>
+      <button class="icon-btn" data-rem-del="${rem.id}">🗑️</button>
+    `;
+        list.appendChild(item);
+    }
+}
+
+$('btn-add-reminder')?.addEventListener('click', async () => {
+    const name = $('new-reminder-name')?.value.trim();
+    const days = parseInt($('new-reminder-days')?.value, 10);
+    if (!name || Number.isNaN(days)) { alert('Введите название и число дней'); return; }
+    notifSettings.reminders.push({
+        id: Math.random().toString(36).slice(2, 8),
+        name, daysBefore: days, enabled: true, lastSentAt: null
+    });
+    await window.api.notifSettingsSave(notifSettings);
+    $('new-reminder-name').value = '';
+    renderReminders();
+    showToast('Напоминание добавлено');
+});
+
+$('reminders-list')?.addEventListener('click', async (e) => {
+    const t = e.target;
+    if (t.matches('[data-rem-toggle]')) {
+        const id = t.dataset.remToggle;
+        const rem = notifSettings.reminders.find(r => r.id === id);
+        if (rem) { rem.enabled = t.checked; await window.api.notifSettingsSave(notifSettings); }
+        return;
+    }
+    const delId = t.getAttribute('data-rem-del');
+    if (delId) {
+        if (!confirm('Удалить?')) return;
+        notifSettings.reminders = notifSettings.reminders.filter(r => r.id !== delId);
+        await window.api.notifSettingsSave(notifSettings);
+        renderReminders();
+    }
+});
+
+// ============ Тост ============
+function showToast(msg) {
+    const tg = window.Telegram?.WebApp;
+    if (tg?.showPopup) {
+        tg.showPopup({ title: 'Уведомление', message: msg, buttons: [{ type: 'ok' }] });
+        return;
+    }
+    const t = document.createElement('div');
+    t.textContent = msg;
+    Object.assign(t.style, {
+        position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)',
+        background: '#1e293b', color: '#fff', padding: '12px 18px',
+        borderRadius: '8px', zIndex: 1000, fontSize: '14px', maxWidth: '90vw'
+    });
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3000);
+}
+
+// ============ Инициализация ============
+(async function init() {
+    try {
+        if (!window.api) { console.error('window.api не определён'); return; }
+        const loaded = await autoLoad();
+        if (!loaded || filters.length === 0) {
+            filters = DEFAULT_FILTERS.map(f => ({ id: uid(), ...f }));
+            await autoSave();
+        }
+        render();
+        await loadHistory();
+        await loadNotifSettings();
+        setupSortHandlers('filters', 'filters-table');
+        setupSortHandlers('history', 'history-table');
+        console.log('Mini App инициализирован. Фильтров:', filters.length);
+    } catch (err) {
+        console.error('Ошибка инициализации:', err);
+    }
+})();
