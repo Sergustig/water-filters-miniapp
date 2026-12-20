@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Учёт фильтров</title>
   <link rel="stylesheet" href="styles.css">
-  <!-- Telegram WebApp SDK -->
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -22,6 +21,7 @@
   <main id="tab-filters" class="tab-panel active">
     <div class="toolbar">
       <button id="btn-send-list" class="primary">📤 Отправить список</button>
+      <button id="btn-columns">⚙️ Колонки</button>
       <button id="btn-check">🔔 Проверить</button>
       <button id="btn-add">➕ Добавить</button>
     </div>
@@ -31,14 +31,14 @@
     <table id="filters-table">
       <thead>
         <tr>
-          <th class="sortable" data-sort="name">Название<span class="sort-ind"></span></th>
-          <th class="sortable hide-mobile" data-sort="installDate">Установлен<span class="sort-ind"></span></th>
-          <th class="sortable hide-mobile" data-sort="days">Срок<span class="sort-ind"></span></th>
-          <th class="sortable hide-mobile" data-sort="dueDate">Замена<span class="sort-ind"></span></th>
-          <th class="sortable" data-sort="daysLeft">Осталось<span class="sort-ind"></span></th>
-          <th class="sortable" data-sort="status">Статус<span class="sort-ind"></span></th>
-          <th class="sortable hide-tablet" data-sort="note">Примечание<span class="sort-ind"></span></th>
-          <th>⚙️</th>
+          <th class="sortable" data-sort="name" data-col="name">Название<span class="sort-ind"></span></th>
+          <th class="sortable" data-sort="installDate" data-col="installDate">Установлен<span class="sort-ind"></span></th>
+          <th class="sortable" data-sort="days" data-col="days">Срок<span class="sort-ind"></span></th>
+          <th class="sortable" data-sort="dueDate" data-col="dueDate">Замена<span class="sort-ind"></span></th>
+          <th class="sortable" data-sort="daysLeft" data-col="daysLeft">Осталось<span class="sort-ind"></span></th>
+          <th class="sortable" data-sort="status" data-col="status">Статус<span class="sort-ind"></span></th>
+          <th class="sortable" data-sort="note" data-col="note">Примечание<span class="sort-ind"></span></th>
+          <th data-col="actions">⚙️</th>
         </tr>
       </thead>
       <tbody id="filters-body"></tbody>
@@ -68,8 +68,6 @@
 
   <!-- ================= НАСТРОЙКИ ================= -->
   <main id="tab-settings" class="tab-panel">
-
-    <!-- НОВОЕ: Панель импорта/экспорта данных -->
     <section class="card-panel">
       <h2>💾 Данные приложения</h2>
       <p class="hint">
@@ -163,7 +161,19 @@
     </div>
   </div>
 
-  <!-- Скрипты -->
+  <!-- ================= МОДАЛКА: КОЛОНКИ (НОВОЕ) ================= -->
+  <div id="columns-modal" class="modal hidden">
+    <div class="modal-content">
+      <h2>⚙️ Отображение колонок</h2>
+      <p class="hint">Выберите, какие колонки показывать в таблице фильтров. Настройки сохраняются автоматически.</p>
+      <div id="columns-list" class="columns-list"></div>
+      <div class="modal-actions">
+        <button type="button" id="btn-columns-reset">Показать все</button>
+        <button type="button" id="btn-columns-close" class="primary">Готово</button>
+      </div>
+    </div>
+  </div>
+
   <script src="storage.js"></script>
   <script src="telegram-init.js"></script>
   <script src="renderer.js"></script>
